@@ -1,0 +1,27 @@
+# Home Assistant intern
+.storage/
+deps/
+home-assistant.log*
+home-assistant_v2.db*
+*.db-shm
+*.db-wal
+
+# Secrets & Tokens
+secrets.yaml
+secrets/**
+.cloud/
+.google.token
+.auth/
+*.pem
+*.key
+*.crt
+*.p12
+
+# Backups & Snapshots
+backup/
+*.tar
+*.zip
+
+# Python-Cache
+__pycache__/
+*.pyc

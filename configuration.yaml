@@ -1,0 +1,119 @@
+# Loads default set of integrations. Do not remove.
+default_config:
+
+# Load frontend themes from the themes folder
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+template:
+  - sensor:
+      - name: "Shelly Plus S – Betriebsstatus"
+        state: >
+          {% set shelly = states('switch.shellyplusplugs_e465b8b14a8c_switch_0') %}
+          {% set verbrauch = states('sensor.in_den_haushalt') | float(0) %}
+          {% set timer = states('timer.zyklus_wiederholung') %}
+          {% if shelly == 'on' %}
+            Zyklus läuft
+          {% elif verbrauch > 1200 %}
+            Notabschaltung – Verbrauch zu hoch
+          {% elif shelly == 'off' and timer == 'idle' %}
+            Warte auf Start (oder Entlastung)
+          {% elif shelly == 'off' and timer == 'active' %}
+            Zykluspause läuft
+          {% else %}
+            Unbekannter Zustand
+          {% endif %}
+  - sensor:
+      - name: "Aktiver Eco/PV-Modus"
+        unique_id: eco_pv_modus_status
+        state: >
+          {% if is_state('automation.pv_mode', 'on') %}
+            PV-Modus aktiv
+          {% elif is_state('automation.eco_victron', 'on') %}
+            Eco/Victron-Modus aktiv
+          {% else %}
+            Kein Modus aktiv
+          {% endif %}
+  - sensor:
+      - name: "Saisonstatus"
+        unique_id: saison_status_text
+        state: >
+          {% if is_state('switch.winterzeit_aktiv', 'on') %}
+            ❄️ Wintermodus aktiv
+          {% else %}
+            🌞 Sommermodus aktiv
+          {% endif %}
+
+mqtt:
+  sensor:
+    - name: "Winterzeit aktiv"
+      state_topic: "heizung/status/isWinter"
+      value_template: "{{ value | lower == 'true' }}"
+
+    - name: "Wohnzimmer Temperatur"
+      state_topic: "heizung/wz_thermo/celsius"
+      unit_of_measurement: "°C"
+      device_class: temperature
+      value_template: "{{ value | float }}"
+
+    - name: "Wohnzimmer Batterie"
+      state_topic: "heizung/battery/wohnzimmer1"
+      unit_of_measurement: "%"
+      device_class: battery
+      value_template: "{{ value | float }}"
+
+    ### → Wohnzimmer 1 (DECT 301)
+    - name: "Wohnzimmer 1 Temperatur"
+      state_topic: "heizung/wohnzimmer/wohnzimmer1/tist"
+      unit_of_measurement: "°C"
+      device_class: temperature
+      value_template: "{{ value | float }}"
+
+    - name: "Wohnzimmer 1 Batterie"
+      state_topic: "heizung/wohnzimmer/wohnzimmer1/battery"
+      unit_of_measurement: "%"
+      device_class: battery
+      value_template: "{{ value | float }}"
+
+  binary_sensor:
+    - name: "Wohnzimmer 1 Sommermodus"
+      state_topic: "heizung/wohnzimmer/wohnzimmer1/summeractive"
+      payload_on: "true"
+      payload_off: "false"
+      device_class: heat
+      icon: mdi:white-balance-sunny
+
+    - name: "Wohnzimmer 1 Boost aktiv"
+      state_topic: "heizung/wohnzimmer/wohnzimmer1/boostactive"
+      payload_on: "true"
+      payload_off: "false"
+      device_class: heat
+      icon: mdi:rocket-launch-outline
+
+  switch:
+    - name: "Winterzeit aktiv"
+      state_topic: "heizung/status/isWinter"
+      command_topic: "heizung/status/isWinter"
+      payload_on: "true"
+      payload_off: "false"
+      state_on: "true"
+      state_off: "false"
+      retain: true
+      optimistic: true
+
+  number:
+    - name: "Wohnzimmer 1 Solltemperatur"
+      state_topic: "heizung/wohnzimmer/wohnzimmer1/setpointtemperature"
+      command_topic: "heizung/wohnzimmer/wohnzimmer1/setpointtemperature/set"
+      unit_of_measurement: "°C"
+      min: 8
+      max: 30
+      step: 0.5
+      mode: box
+      value_template: "{{ value | float }}"
+
+

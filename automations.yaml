@@ -1,0 +1,489 @@
+- id: '1737656649542'
+  alias: TEST
+  description: ''
+  triggers: []
+  conditions: []
+  actions: []
+  mode: single
+
+- id: '1750102331511'
+  alias: Schlafzimmer Heizung morgens
+  description: Heizung auf 20°C zwischen 04:30–09:00 Uhr im Winter
+  triggers:
+    - at: 04:30:00
+      trigger: time
+  conditions:
+    - condition: state
+      entity_id: binary_sensor.heizung_schlafzimmer_winter
+      state: 'on'
+  actions:
+    - data:
+        temperature: 20
+      target:
+        entity_id:
+          - climate.heizung_schlafzimmer_2
+          - climate.fritz_dect_301_3
+      action: climate.set_temperature
+  mode: single
+
+- id: '1750102357822'
+  alias: Schlafzimmer Heizung tagsüber
+  description: Heizung auf 16°C ab 09:00 Uhr im Winter
+  triggers:
+    - at: 09:00:00
+      trigger: time
+  conditions:
+    - condition: state
+      entity_id: binary_sensor.heizung_schlafzimmer_winter
+      state: 'on'
+  actions:
+    - data:
+        temperature: 16
+      target:
+        entity_id:
+          - climate.heizung_schlafzimmer_2
+          - climate.fritz_dect_301_3
+      action: climate.set_temperature
+  mode: single
+
+- id: '1750102407891'
+  alias: Schlafzimmer Heizung abends
+  description: Heizung auf 20°C ab 19:00 Uhr im Winter
+  triggers:
+    - at: '18:00:00'
+      trigger: time
+  conditions:
+    - condition: state
+      entity_id: binary_sensor.heizung_schlafzimmer_winter
+      state: 'on'
+  actions:
+    - data:
+        temperature: 20
+      target:
+        entity_id:
+          - climate.heizung_schlafzimmer_2
+          - climate.fritz_dect_301_3
+      action: climate.set_temperature
+  mode: single
+
+- id: '1750102470240'
+  alias: Schlafzimmer Sommermodus auf 8 Grad
+  description: Im Sommer täglich um 04:00 Uhr Temperatur auf 8°C setzen
+  triggers:
+    - at: 04:00:00
+      trigger: time
+  conditions:
+    - condition: state
+      entity_id: binary_sensor.heizung_schlafzimmer_winter
+      state: 'off'
+  actions:
+    - data:
+        temperature: 8
+      target:
+        entity_id:
+          - climate.heizung_schlafzimmer_2
+          - climate.fritz_dect_301_3
+      action: climate.set_temperature
+  mode: single
+
+
+# ===== NEU: Pool – 4 Automationen + Init =====
+
+- alias: Shelly Plus S – Notabschaltung bei Überlast
+  id: shelly_plus_s_notabschaltung_bei_ueberlast
+  mode: single
+  initial_state: true
+  trigger:
+    - platform: state
+      entity_id: sensor.in_den_haushalt
+      for:
+        seconds: 20
+    - platform: homeassistant
+      event: start
+    - platform: time_pattern
+      minutes: "/1"
+  condition:
+    - condition: numeric_state
+      entity_id: sensor.in_den_haushalt
+      above: 1200
+    - condition: state
+      entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+      state: "on"
+  action:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ trigger.platform == 'homeassistant' }}"
+          sequence:
+            - delay: "00:00:15"
+    - service: switch.turn_off
+      target:
+        entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+    - service: timer.cancel
+      target:
+        entity_id: timer.zyklus_wiederholung
+    - service: logbook.log
+      data:
+        name: Shelly Plus S
+        message: Notabschaltung wegen Strom > 1200 W
+
+- alias: Shelly Plus S – Start bei Sonnenaufgang + PV-Verzögerung bis 10 Uhr
+  id: shelly_plus_s_start_bei_sonnenaufgang_pv_verzoegerung_bis_10_uhr
+  mode: restart
+  initial_state: true
+  trigger:
+    - platform: sun
+      event: sunrise
+      offset: "00:00:00"
+    - platform: homeassistant
+      event: start
+    - platform: time_pattern
+      minutes: "/5"
+  condition:
+    - condition: template
+      value_template: >
+        {% set today = now().date() %}
+        {% set this_year = today.year %}
+        {% set off_start = today.replace(month=9, day=15) %}
+        {% set off_end = today.replace(year=this_year + 1, month=2, day=28) %}
+        {{ (today < off_start) or (today > off_end) }}
+  action:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: >
+                {% set sunrise_today = as_datetime(state_attr('sun.sun', 'rising')) %}
+                {% if sunrise_today is not none %}
+                  {{ now() >= sunrise_today and now().time() < strptime('10:00:00','%H:%M:%S').time() }}
+                {% else %}
+                  false
+                {% endif %}
+          sequence:
+            - repeat:
+                until:
+                  - condition: or
+                    conditions:
+                      - condition: and
+                        conditions:
+                          - condition: numeric_state
+                            entity_id: sensor.eco_delta_pro_gesamt
+                            above: 500
+                          - condition: numeric_state
+                            entity_id: sensor.0201_main_battery_level
+                            above: 40
+                      - condition: time
+                        after: "10:00:00"
+                sequence:
+                  - delay: "00:03:00"
+            - choose:
+                - conditions:
+                    - condition: and
+                      conditions:
+                        - condition: numeric_state
+                          entity_id: sensor.eco_delta_pro_gesamt
+                          above: 500
+                        - condition: numeric_state
+                          entity_id: sensor.0201_main_battery_level
+                          above: 40
+                  sequence:
+                    - service: logbook.log
+                      data:
+                        name: Shelly Plus S
+                        message: Startbedingungen erfüllt – Zyklus beginnt
+                    - service: switch.turn_on
+                      target:
+                        entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+                    - delay: "00:35:00"
+                    - service: switch.turn_off
+                      target:
+                        entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+                    - service: timer.start
+                      target:
+                        entity_id: timer.zyklus_wiederholung
+              default:
+                - service: logbook.log
+                  data:
+                    name: Shelly Plus S
+                    message: "Abbruch: PV oder SoC bis 10 Uhr nicht erreicht"
+
+- alias: Shelly Plus S – Wiedereinschalten nach Entlastung
+  id: shelly_plus_s_wiedereinschalten_nach_entlastung
+  mode: restart
+  initial_state: true
+  trigger:
+    - platform: state
+      entity_id: sensor.in_den_haushalt
+      for:
+        minutes: 1
+    - platform: homeassistant
+      event: start
+    - platform: time_pattern
+      minutes: "/5"
+  condition:
+    - condition: numeric_state
+      entity_id: sensor.in_den_haushalt
+      below: 1000
+    - condition: time
+      after: "08:00:00"
+      before: "18:00:00"
+    - condition: numeric_state
+      entity_id: sensor.0201_main_battery_level
+      above: 40
+    - condition: template
+      value_template: >
+        {% set today = now().date() %}
+        {% set this_year = today.year %}
+        {% set off_start = today.replace(month=9, day=15) %}
+        {% set off_end = today.replace(year=this_year + 1, month=2, day=28) %}
+        {{ (today < off_start) or (today > off_end) }}
+    - condition: state
+      entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+      state: "off"
+  action:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ trigger.platform == 'homeassistant' }}"
+          sequence:
+            - delay: "00:00:15"
+    - service: switch.turn_on
+      target:
+        entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+    - delay: "00:45:00"
+    - service: switch.turn_off
+      target:
+        entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+    - service: timer.start
+      target:
+        entity_id: timer.zyklus_wiederholung
+
+- alias: Shelly Plus S – Wiederholung alle 2 Stunden
+  id: shelly_plus_s_wiederholung_alle_2_stunden
+  mode: restart
+  initial_state: true
+  trigger:
+    - platform: event
+      event_type: timer.finished
+      event_data:
+        entity_id: timer.zyklus_wiederholung
+    - platform: homeassistant
+      event: start
+  condition:
+    - condition: time
+      after: "08:00:00"
+      before: "18:00:00"
+    - condition: numeric_state
+      entity_id: sensor.0201_main_battery_level
+      above: 40
+    - condition: template
+      value_template: >
+        {% set today = now().date() %}
+        {% set this_year = today.year %}
+        {% set off_start = today.replace(month=9, day=15) %}
+        {% set off_end = today.replace(year=this_year + 1, month=2, day=28) %}
+        {{ (today < off_start) or (today > off_end) }}
+    - condition: state
+      entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+      state: "off"
+  action:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ trigger.platform == 'homeassistant' }}"
+          sequence:
+            - delay: "00:00:15"
+    - service: switch.turn_on
+      target:
+        entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+    - delay: "00:45:00"
+    - service: switch.turn_off
+      target:
+        entity_id: switch.shellyplusplugs_e465b8b14a8c_switch_0
+    - service: timer.start
+      target:
+        entity_id: timer.zyklus_wiederholung
+
+- alias: init_pool_automationen_nach_start
+  id: init_pool_automationen_nach_start
+  mode: single
+  initial_state: true
+  trigger:
+    - platform: homeassistant
+      event: start
+  action:
+    - delay: "00:00:05"
+    - service: automation.trigger
+      target:
+        entity_id:
+          - automation.shelly_plus_s_notabschaltung_bei_ueberlast
+          - automation.shelly_plus_s_start_bei_sonnenaufgang_pv_verzoegerung_bis_10_uhr
+          - automation.shelly_plus_s_wiedereinschalten_nach_entlastung
+          - automation.shelly_plus_s_wiederholung_alle_2_stunden
+
+
+# ===== Deine EcoFlow/Victron-Automationen (unverändert) =====
+
+- id: '1754126715295'
+  alias: eco_victron
+  description: EcoFlow laden im Eco-Modus zwischen 15 % und 35 %
+  triggers:
+    - minutes: /3
+      trigger: time_pattern
+    - entity_id: sensor.0201_main_battery_level
+      trigger: state
+  conditions:
+    - condition: or
+      conditions:
+        - condition: time
+          before: 08:00:00
+        - condition: time
+          after: '17:00:00'
+  actions:
+    - choose:
+        - conditions:
+            - condition: numeric_state
+              entity_id: sensor.0201_main_battery_level
+              below: 18
+          sequence:
+            - target:
+                entity_id: switch.shellyplusplugs_e465b8938560_switch_0
+              action: switch.turn_on
+              data: {}
+        - conditions:
+            - condition: numeric_state
+              entity_id: sensor.0201_main_battery_level
+              above: 35
+          sequence:
+            - target:
+                entity_id: switch.shellyplusplugs_e465b8938560_switch_0
+              action: switch.turn_off
+              data: {}
+  mode: single
+
+- id: '1754126745878'
+  alias: pv_mode
+  description: PV-Modus – aktiv von 08:00–17:00 Uhr bei Überschussladung der EcoFlow (mit Victron-voll-Ausnahme)
+  triggers:
+    - minutes: /5
+      trigger: time_pattern
+    - entity_id:
+        - sensor.victron_system_battery_soc_2
+        - sensor.victron_system_dc_pv_power_2
+        - sensor.0201_main_battery_level
+      trigger: state
+  conditions:
+    - condition: time
+      after: 08:00:00
+      before: '17:00:00'
+  actions:
+    - choose:
+        - conditions:
+            - condition: or
+              conditions:
+                - condition: and
+                  conditions:
+                    - condition: numeric_state
+                      entity_id: sensor.victron_system_battery_soc_2
+                      above: 71.9
+                    - condition: numeric_state
+                      entity_id: sensor.victron_system_dc_pv_power_2
+                      above: 899
+                    - condition: numeric_state
+                      entity_id: sensor.0201_main_battery_level
+                      below: 80.1
+                - condition: and
+                  conditions:
+                    - condition: numeric_state
+                      entity_id: sensor.victron_system_battery_soc_2
+                      above: 98
+                    - condition: numeric_state
+                      entity_id: sensor.0201_main_battery_level
+                      below: 80.1
+          sequence:
+            - target:
+                entity_id: switch.shellyplusplugs_e465b8938560_switch_0
+              action: switch.turn_on
+        - conditions:
+            - condition: or
+              conditions:
+                - condition: numeric_state
+                  entity_id: sensor.0201_main_battery_level
+                  above: 80.1
+                - condition: and
+                  conditions:
+                    - condition: numeric_state
+                      entity_id: sensor.victron_system_battery_soc_2
+                      below: 71
+                    - condition: numeric_state
+                      entity_id: sensor.victron_system_battery_soc_2
+                      below: 98
+                - condition: and
+                  conditions:
+                    - condition: numeric_state
+                      entity_id: sensor.victron_system_dc_pv_power_2
+                      below: 900
+                    - condition: numeric_state
+                      entity_id: sensor.victron_system_battery_soc_2
+                      below: 98
+          sequence:
+            - target:
+                entity_id: switch.shellyplusplugs_e465b8938560_switch_0
+              action: switch.turn_off
+  mode: single
+
+- id: '1754126774874'
+  alias: umschaltung_pv_eco
+  description: Umschaltung zwischen pv_mode und eco_victron basierend auf PV und SOC
+  triggers:
+    - at: 08:00:00
+      trigger: time
+    - at: '17:00:00'
+      trigger: time
+  conditions: []
+  actions:
+    - choose:
+        - conditions:
+            - condition: time
+              after: 08:00:00
+              before: '17:00:00'
+            - condition: numeric_state
+              entity_id: sensor.victron_system_battery_soc_2
+              above: 71.9
+            - condition: numeric_state
+              entity_id: sensor.victron_system_dc_pv_power_2
+              above: 899
+          sequence:
+            - target:
+                entity_id: automation.pv_mode
+              action: automation.turn_on
+              data: {}
+            - target:
+                entity_id: automation.eco_victron
+              data:
+                stop_actions: true
+              action: automation.turn_off
+        - conditions:
+            - condition: or
+              conditions:
+                - condition: time
+                  before: 08:00:00
+                - condition: time
+                  after: '17:00:00'
+                - condition: numeric_state
+                  entity_id: sensor.victron_system_battery_soc_2
+                  below: 72
+                - condition: numeric_state
+                  entity_id: sensor.victron_system_dc_pv_power_2
+                  below: 900
+          sequence:
+            - target:
+                entity_id: automation.eco_victron
+              action: automation.turn_on
+              data: {}
+            - target:
+                entity_id: automation.pv_mode
+              data:
+                stop_actions: true
+              action: automation.turn_off
+  mode: single
+

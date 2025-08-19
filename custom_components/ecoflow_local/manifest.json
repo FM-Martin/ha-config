@@ -1,0 +1,10 @@
+{
+  "domain": "ecoflow_local",
+  "name": "EcoFlow Local",
+  "version": "1.0.0",
+  "documentation": "https://github.com/vwt12eh8/hassio-ecoflow",
+  "requirements": [],
+  "codeowners": ["@vwt12eh8"],
+  "config_flow": true,
+  "iot_class": "local_polling"
+}
